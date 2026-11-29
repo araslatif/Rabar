@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="ckb" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Table</title>
+<style>
+  :root { --bg:#fff; --fg:#1a1a1a; --line:#d0d0d0; --head:#f1f3f5; --accent:#2563eb; --danger:#dc2626; color-scheme: light; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#1b1b1d; --fg:#eee; --line:#3a3a3e; --head:#26262a; --accent:#6ea0ff; --danger:#ff7b7b; color-scheme: dark; }
+  }
+  * { box-sizing:border-box; }
+  .bar { display:flex; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap; }
+  #wa { background:var(--accent); color:#fff; border:none; border-radius:8px; padding:9px 16px; font:inherit;
+    font-size:13px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:8px; }
+  #wa:disabled { opacity:.6; }
+  #reset { background:none; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px 12px; font:inherit; font-size:12px; cursor:pointer; }
+  #msg { font-size:11px; opacity:.8; }
+  body { font-size:12px; font-family: Tahoma, Arial, sans-serif; background:var(--bg); color:var(--fg); margin:0; padding:12px; }
+  table { border-collapse:collapse; width:100%; table-layout:fixed; }
+  th, td { border:1px solid var(--line); padding:6px; text-align:right; word-wrap:break-word; vertical-align:top; }
+  thead th { background:var(--head); position:relative; }
+  td { height:26px; font-size:12px; }
+  .dd-btn { width:100%; display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:6px;
+    background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:6px;
+    padding:5px 6px; cursor:pointer; font:inherit; font-size:12px; }
+  .dd-btn .count { font-size:10px; opacity:.7; font-weight:normal; text-align:start; }
+  .dd-btn .num { text-align:center; }
+  .dd-btn .arrow { text-align:end; font-size:11px; }
+  .menu { display:none; position:fixed; z-index:10; background:var(--bg);
+    border:1px solid var(--line); border-radius:6px; box-shadow:0 6px 18px rgba(0,0,0,.25);
+    padding:8px; width:270px; max-width:94vw; max-height:60vh; overflow-y:auto; }
+  th.open .menu { display:block; }
+  .menu .row { font-size:12px; display:flex; align-items:center; gap:4px; padding:2px 0; font-weight:normal; }
+  .menu .row label { flex:1; display:flex; align-items:center; cursor:pointer; min-width:0; }
+  input[type=checkbox] { accent-color:var(--accent); margin-inline-end:6px; }
+  .mv { background:none; border:1px solid var(--line); color:var(--fg); border-radius:4px; cursor:pointer;
+    font-size:11px; line-height:1; padding:3px 5px; }
+  .mv:disabled { opacity:.3; cursor:default; }
+  select.mv { width:46px; padding:2px; background:var(--bg); }
+  .del { background:none; border:none; color:var(--danger); font-size:16px; line-height:1; cursor:pointer; padding:0 4px; }
+  .tools { display:flex; gap:6px; margin-bottom:6px; }
+  .tools button, .add button { cursor:pointer; background:none; border:1px solid var(--line); color:var(--fg);
+    border-radius:4px; padding:3px 8px; font:inherit; font-size:11px; }
+  .add { display:flex; gap:4px; margin-top:8px; padding-top:8px; border-top:1px solid var(--line); }
+  .add input { flex:1; min-width:0; padding:4px 6px; border:1px solid var(--line); border-radius:4px;
+    background:var(--bg); color:var(--fg); font:inherit; font-size:12px; }
+  .add button { background:var(--accent); color:#fff; border-color:var(--accent); }
+</style>
+</head>
+<body>
+<div class="bar">
+  <button id="wa" type="button">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
+    Share table (PNG)
+  </button>
+  <button id="reset" type="button">Reset</button>
+  <span id="msg"></span>
+</div>
+<table>
+  <thead><tr id="head"></tr></thead>
+  <tbody id="body"></tbody>
+</table>
+
+<script>
+// Each item: {name, on}
+const STORE = 'zones_table_v1';
+const defaults = [
+  ["دارەتوو","ژین","ڕۆشنبیری"],
+  ["مامزاوە","قتوی","مزاحمد","دووسەرە","پیرداود","ترپەسپیان","سەرکارێز","عزە","قۆریتان"],
+  ["ژیان","قوشتپە","جادەی کەرکوک"],
+  ["بەحرکە","گولان ستی","لایت ستی","جادەی بەحرکە"]
+];
+const fresh = () => defaults.map(col => col.map(name => ({ name, on: true })));
+
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(STORE));
+    if (Array.isArray(d) && d.length === 4 && d.every(col => Array.isArray(col) &&
+        col.every(i => i && typeof i.name === 'string' && typeof i.on === 'boolean'))) return d;
+  } catch (e) {}
+  return null;
+}
+function save() {
+  try { localStorage.setItem(STORE, JSON.stringify(columns)); } catch (e) {}
+}
+
+const columns = load() || fresh();
+
+const head = document.getElementById('head');
+const body = document.getElementById('body');
+const ths = [];
+
+columns.forEach((_, c) => {
+  const th = document.createElement('th');
+  th.innerHTML = `<button type="button" class="dd-btn"><span class="count"></span><span class="num">${c + 1}</span><span class="arrow">▾</span></button>
+    <div class="menu"></div>`;
+  th.querySelector('.dd-btn').onclick = e => {
+    e.stopPropagation();
+    const wasOpen = th.classList.contains('open');
+    closeAll();
+    if (!wasOpen) { th.classList.add('open'); position(th); }
+  };
+  th.querySelector('.menu').onclick = e => e.stopPropagation();
+  head.appendChild(th);
+  ths.push(th);
+  buildMenu(c);
+});
+
+function closeAll() { ths.forEach(t => t.classList.remove('open')); }
+document.addEventListener('click', closeAll);
+function position(th) {
+  const menu = th.querySelector('.menu');
+  const r = th.getBoundingClientRect();
+  const w = menu.offsetWidth;
+  menu.style.top = (r.bottom + 2) + 'px';
+  menu.style.left = Math.max(6, Math.min(r.left, innerWidth - w - 6)) + 'px';
+}
+function repositionOpen() { ths.forEach(t => t.classList.contains('open') && position(t)); }
+addEventListener('scroll', repositionOpen);
+addEventListener('resize', repositionOpen);
+
+function buildMenu(c) {
+  const menu = ths[c].querySelector('.menu');
+  menu.innerHTML = '';
+
+  const tools = document.createElement('div');
+  tools.className = 'tools';
+  const all = document.createElement('button'); all.textContent = 'Select all';
+  const none = document.createElement('button'); none.textContent = 'Clear';
+  all.onclick = () => { columns[c].forEach(i => i.on = true); buildMenu(c); render(); };
+  none.onclick = () => { columns[c].forEach(i => i.on = false); buildMenu(c); render(); };
+  tools.append(all, none);
+  menu.appendChild(tools);
+
+  columns[c].forEach((item, idx) => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const label = document.createElement('label');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.checked = item.on;
+    cb.onchange = () => { item.on = cb.checked; render(); };
+    label.append(cb, item.name);
+    const up = document.createElement('button');
+    up.className = 'mv'; up.type = 'button'; up.textContent = '↑'; up.title = 'Move up';
+    up.disabled = idx === 0;
+    up.onclick = () => { swap(c, idx, idx - 1); };
+    const down = document.createElement('button');
+    down.className = 'mv'; down.type = 'button'; down.textContent = '↓'; down.title = 'Move down';
+    down.disabled = idx === columns[c].length - 1;
+    down.onclick = () => { swap(c, idx, idx + 1); };
+    const sel = document.createElement('select');
+    sel.className = 'mv'; sel.title = 'Move to column';
+    sel.innerHTML = '<option value="">⇄</option>' +
+      columns.map((_, k) => k === c ? '' : `<option value="${k}">→ ${k + 1}</option>`).join('');
+    sel.onchange = () => {
+      const k = +sel.value;
+      const [moved] = columns[c].splice(idx, 1);
+      columns[k].push(moved);
+      buildMenu(c); buildMenu(k); render();
+      position(ths[c]);
+    };
+    const del = document.createElement('button');
+    del.className = 'del'; del.type = 'button'; del.title = 'Remove'; del.textContent = '×';
+    del.onclick = () => { columns[c].splice(idx, 1); buildMenu(c); render(); };
+    row.append(label, up, down, sel, del);
+    menu.appendChild(row);
+  });
+
+  const add = document.createElement('div');
+  add.className = 'add';
+  const input = document.createElement('input');
+  input.placeholder = 'New value…';
+  const btn = document.createElement('button');
+  btn.type = 'button'; btn.textContent = 'Add';
+  const doAdd = () => {
+    const v = input.value.trim();
+    if (!v) return;
+    columns[c].push({ name: v, on: true });
+    buildMenu(c); render();
+    ths[c].querySelector('.add input').focus();
+  };
+  btn.onclick = doAdd;
+  input.onkeydown = e => { if (e.key === 'Enter') doAdd(); };
+  add.append(input, btn);
+  menu.appendChild(add);
+}
+
+function swap(c, a, b) {
+  const col = columns[c];
+  [col[a], col[b]] = [col[b], col[a]];
+  buildMenu(c); render();
+}
+
+function render() {
+  save();
+  const visible = columns.map(col => col.filter(i => i.on).map(i => i.name));
+  ths.forEach((th, c) => {
+    th.querySelector('.count').textContent = `${visible[c].length}/${columns[c].length}`;
+  });
+  const rows = Math.max(0, ...visible.map(v => v.length));
+  body.innerHTML = '';
+  for (let r = 0; r < rows; r++) {
+    const tr = document.createElement('tr');
+    visible.forEach(v => {
+      const td = document.createElement('td');
+      td.textContent = v[r] || '';
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  }
+}
+render();
+
+document.getElementById('reset').onclick = () => {
+  if (!confirm('Reset to the original list? Your changes will be lost.')) return;
+  columns.splice(0, columns.length, ...fresh());
+  columns.forEach((_, c) => buildMenu(c));
+  render();
+};
+
+// ---- Draw the visible table to a PNG and share it ----
+function rr(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+
+function tableToCanvas() {
+  const visible = columns.map(col => col.filter(i => i.on).map(i => i.name));
+  const rows = Math.max(1, ...visible.map(v => v.length));
+  const colW = 270, rowH = 68, headH = 92, m = 30, scale = 2;
+  const cardW = colW * 4, cardH = headH + rows * rowH;
+  const W = cardW + m * 2, H = cardH + m * 2;
+  const palette = [['#4338ca', '#6366f1'], ['#0e7490', '#06b6d4'], ['#c2410c', '#fb923c'], ['#be185d', '#f472b6']];
+
+  const cv = document.createElement('canvas');
+  cv.width = W * scale; cv.height = H * scale;
+  const g = cv.getContext('2d');
+  g.scale(scale, scale);
+
+  // soft background
+  const bg = g.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#e0e7ff'); bg.addColorStop(1, '#fce7f3');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+
+  // card with shadow
+  g.save();
+  g.shadowColor = 'rgba(30,41,59,.25)'; g.shadowBlur = 24; g.shadowOffsetY = 8;
+  g.fillStyle = '#ffffff'; rr(g, m, m, cardW, cardH, 22); g.fill();
+  g.restore();
+
+  // clip everything else to the rounded card
+  g.save();
+  rr(g, m, m, cardW, cardH, 22); g.clip();
+
+  g.direction = 'rtl'; g.textBaseline = 'middle';
+  const font = 'bold 30px Tahoma, Arial, sans-serif';
+
+  // zebra rows
+  for (let r = 0; r < rows; r++) {
+    g.fillStyle = r % 2 ? '#f5f7ff' : '#ffffff';
+    g.fillRect(m, m + headH + r * rowH, cardW, rowH);
+  }
+
+  for (let c = 0; c < 4; c++) {
+    const x = m + cardW - (c + 1) * colW;            // column 1 on the right (RTL)
+    const [dark, light] = palette[c];
+
+    // header cell
+    const hg = g.createLinearGradient(x, m, x + colW, m + headH);
+    hg.addColorStop(0, dark); hg.addColorStop(1, light);
+    g.fillStyle = hg; g.fillRect(x, m, colW, headH);
+
+    // number badge, centered
+    const cx = x + colW / 2, cy = m + headH / 2;
+    g.fillStyle = 'rgba(255,255,255,.25)';
+    g.beginPath(); g.arc(cx, cy, 30, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffffff'; g.font = 'bold 34px Tahoma, Arial, sans-serif';
+    g.textAlign = 'center';
+    g.fillText(String(c + 1), cx, cy + 1);
+
+    // column separators
+    if (c > 0) {
+      g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(x + colW - 1, m, 2, headH);
+      g.fillStyle = '#e2e8f0'; g.fillRect(x + colW - 1, m + headH, 1, rows * rowH);
+    }
+
+    // items with colored dot
+    g.textAlign = 'right'; g.font = font;
+    visible[c].forEach((name, r) => {
+      const y = m + headH + r * rowH + rowH / 2;
+      g.fillStyle = light;
+      g.beginPath(); g.arc(x + colW - 26, y, 7, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#1e293b';
+      g.fillText(name, x + colW - 46, y + 1, colW - 66);
+    });
+  }
+
+  // row separators
+  g.fillStyle = '#e8ecf4';
+  for (let r = 1; r < rows; r++) g.fillRect(m, m + headH + r * rowH - 1, cardW, 1);
+
+  g.restore();
+  return cv;
+}
+
+document.getElementById('wa').onclick = async () => {
+  const btn = document.getElementById('wa'), msg = document.getElementById('msg');
+  btn.disabled = true; msg.textContent = '';
+  try {
+    const blob = await new Promise(res => tableToCanvas().toBlob(res, 'image/png'));
+    const file = new File([blob], 'table.png', { type: 'image/png' });
+    if (navigator.share) {
+      // Opens the phone's share sheet so you can pick any app
+      await navigator.share({ files: [file], title: 'Table' });
+    } else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = 'table.png';
+      document.body.appendChild(a); a.click(); a.remove();
+      msg.textContent = 'This browser can’t open the share sheet. PNG downloaded instead.';
+    }
+  } catch (e) {
+    if (e && e.name !== 'AbortError') {
+      msg.textContent = 'Share not available here (' + e.name + '). Open the file in Chrome or Safari over https.';
+    }
+  }
+  btn.disabled = false;
+};
+</script>
+</body>
+</html>
